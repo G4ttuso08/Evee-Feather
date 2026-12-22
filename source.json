@@ -1,4 +1,3 @@
-
 {
   "name": "EeveeSpotify",
   "identifier": "com.g4ttuso08.evee-feather",
@@ -9,7 +8,7 @@
       "developerName": "estrogencat",
       "subtitle": "EeveeSpotify",
       "localizedDescription": "EeveeSpotify patched for certificate signing.",
-      "version": "1.0.0-beta.24",
+      "version": "1.0.0-beta.24-LG-2026-12-22-08-18-41",
       "versionDate": "2026-12-22",
       "downloadURL": "https://github.com/estrogencat/EeveeIPA/releases/download/1.0.0-beta.24-LG-2026-12-22-08-18-41/EeveeSpotify-9.2.10-ESR-1.0.0-beta.24-LG-patched.ipa"
     }
