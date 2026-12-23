@@ -43,6 +43,7 @@ jobs:
               | {
                   name: .name,
                   url: .browser_download_url,
+                  size: .size,
                   date: $release.published_at
                 }
             ]
@@ -58,13 +59,14 @@ jobs:
 
           name=$(jq -r '.name' <<< "$asset")
           url=$(jq -r '.url' <<< "$asset")
-          date=$(jq -r '.date' <<< "$asset" | cut -dT -f1)
+          date=$(jq -r '.date' <<< "$asset")
+          size=$(jq -r '.size' <<< "$asset")
           version=$(sed -E \
             's/^EeveeSpotify-[^-]+-ESR-([^-]+)-patched\.ipa$/\1/' \
             <<< "$name")
 
-          if [[ "$version" == "$name" || -z "$url" || -z "$date" ]]; then
-            echo "Could not identify release version, date, and download URL."
+          if [[ "$version" == "$name" || -z "$url" || -z "$date" || ! "$size" =~ ^[0-9]+$ ]]; then
+            echo "Could not identify release version, date, URL, and IPA size."
             exit 1
           fi
 
@@ -72,13 +74,28 @@ jobs:
             --arg version "$version" \
             --arg date "$date" \
             --arg url "$url" \
-            '.apps[0].version = $version |
-             .apps[0].versionDate = $date |
-             .apps[0].downloadURL = $url' \
+            --arg size "$size" \
+            '.apps[0].versions[0].version = $version |
+             .apps[0].versions[0].date = $date |
+             .apps[0].versions[0].downloadURL = $url |
+             .apps[0].versions[0].size = ($size | tonumber)' \
             source.json > source.tmp
 
           mv source.tmp source.json
-          jq -e . source.json >/dev/null
+          jq -e '
+            (.name | type == "string") and
+            (.apps | type == "array" and length > 0) and
+            (.apps[0].name | type == "string") and
+            (.apps[0].bundleIdentifier | type == "string") and
+            (.apps[0].developerName | type == "string") and
+            (.apps[0].iconURL | type == "string") and
+            (.apps[0].localizedDescription | type == "string") and
+            (.apps[0].versions | type == "array" and length > 0) and
+            (.apps[0].versions[0].version | type == "string") and
+            (.apps[0].versions[0].date | type == "string") and
+            (.apps[0].versions[0].downloadURL | type == "string") and
+            (.apps[0].versions[0].size | type == "number")
+          ' source.json >/dev/null
 
       - name: Commit and push source update
         run: |
