@@ -1,9 +1,8 @@
-
 name: Auto Update EeveeSpotify Source
 
 on:
   schedule:
-    - cron: "17,47 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,58 +16,77 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Get latest EeveeSpotify release
+      - name: Find latest standard patched EeveeSpotify IPA
         id: release
         run: |
-          set -e
+          set -euo pipefail
 
-          RELEASES=$(curl -fsSL \
-            https://api.github.com/repos/estrogencat/EeveeIPA/releases)
+          releases=$(curl -fsSL \
+            "https://api.github.com/repos/estrogencat/EeveeIPA/releases?per_page=100")
 
-          RELEASE=$(echo "$RELEASES" | jq -c '
-            [.[] |
-              select(.draft == false) |
-              select(any(.assets[]?;
-                (.name | ascii_downcase | contains("eeveespotify")) and
-                (.name | ascii_downcase | endswith(".ipa"))
-              ))
-            ] | .[0]
-          ')
+          asset=$(jq -cr '
+            [
+              .[]
+              | select(.draft == false)
+              | select(
+                  (((.name // "") + " " + (.tag_name // ""))
+                    | ascii_downcase
+                    | contains("vitrine")
+                    | not)
+                )
+              | . as $release
+              | .assets[]?
+              | select(.name | startswith("EeveeSpotify-"))
+              | select(.name | endswith("-patched.ipa"))
+              | select((.name | ascii_downcase | contains("-lg")) | not)
+              | select((.name | ascii_downcase | contains("vitrine")) | not)
+              | {
+                  name: .name,
+                  url: .browser_download_url,
+                  date: $release.published_at
+                }
+            ]
+            | sort_by(.date)
+            | reverse
+            | .[0] // empty
+          ' <<< "$releases")
 
-          if [ "$RELEASE" = "null" ] || [ -z "$RELEASE" ]; then
-            echo "Keine passende EeveeSpotify-IPA gefunden."
+          if [[ -z "$asset" ]]; then
+            echo "No standard patched EeveeSpotify IPA found."
             exit 1
           fi
 
-          TAG=$(echo "$RELEASE" | jq -r '.tag_name')
-          DATE=$(echo "$RELEASE" | jq -r '.published_at' | cut -dT -f1)
+          name=$(jq -r '.name' <<< "$asset")
+          url=$(jq -r '.url' <<< "$asset")
+          date=$(jq -r '.date' <<< "$asset" | cut -dT -f1)
+          version=$(sed -E \
+            's/^EeveeSpotify-[^-]+-ESR-([^-]+)-patched\.ipa$/\1/' \
+            <<< "$name")
 
-          URL=$(echo "$RELEASE" | jq -r '
-            .assets[] |
-            select(
-              (.name | ascii_downcase | contains("eeveespotify")) and
-              (.name | ascii_downcase | endswith(".ipa"))
-            ) |
-            .browser_download_url
-          ' | head -n1)
+          if [[ "$version" == "$name" || -z "$url" || -z "$date" ]]; then
+            echo "Could not identify release version, date, and download URL."
+            exit 1
+          fi
 
           jq \
-            --arg version "$TAG" \
-            --arg date "$DATE" \
-            --arg url "$URL" \
+            --arg version "$version" \
+            --arg date "$date" \
+            --arg url "$url" \
             '.apps[0].version = $version |
              .apps[0].versionDate = $date |
              .apps[0].downloadURL = $url' \
-            source.json > updated.json
+            source.json > source.tmp
 
-          mv updated.json source.json
+          mv source.tmp source.json
+          jq -e . source.json >/dev/null
 
-      - name: Save updated source
+      - name: Commit and push source update
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add source.json
-          git diff --cached --quiet || (
+          if ! git diff --cached --quiet; then
             git commit -m "Update EeveeSpotify release"
             git push
-          )
+          fi
